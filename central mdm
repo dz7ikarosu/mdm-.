@@ -1,0 +1,1044 @@
+import { useState, useEffect, useRef } from "react";
+
+const COLORS = {
+  bg: "#080c14",
+  surface: "#0d1220",
+  surfaceAlt: "#111827",
+  border: "#1e2d45",
+  accent: "#00c8ff",
+  accentDim: "#00c8ff22",
+  gold: "#f5a623",
+  goldDim: "#f5a62322",
+  green: "#00e5a0",
+  red: "#ff4d6a",
+  yellow: "#ffd166",
+  text: "#e2eaf5",
+  textMuted: "#5a7294",
+  textSub: "#8fa3bd",
+};
+
+const STATUS_CONFIG = {
+  Rascunho:           { color: "#5a7294", bg: "#5a729422" },
+  Enviado:            { color: COLORS.accent, bg: COLORS.accentDim },
+  "Em análise":       { color: COLORS.gold, bg: COLORS.goldDim },
+  "Aguardando ajuste":{ color: COLORS.yellow, bg: "#ffd16622" },
+  Aprovado:           { color: COLORS.green, bg: "#00e5a022" },
+  "Integrado Protheus":{ color: "#a78bfa", bg: "#a78bfa22" },
+  Rejeitado:          { color: COLORS.red, bg: "#ff4d6a22" },
+  Cancelado:          { color: "#5a7294", bg: "#5a729418" },
+};
+
+const MOCK_SOLICITACOES = [
+  { id: "MDM-2401", produto: "PARAFUSO SEXTAVADO INOX M6X30", tipo: "Matéria-Prima", solicitante: "Carlos Menezes", data: "2025-05-08", prioridade: "Alta", status: "Em análise", urgente: true },
+  { id: "MDM-2402", produto: "MOTOR ELÉTRICO TRIFÁSICO 5CV", tipo: "Equipamento", solicitante: "Ana Rodrigues", data: "2025-05-09", prioridade: "Normal", status: "Enviado", urgente: false },
+  { id: "MDM-2403", produto: "CHAPA AÇO CARBONO 3MM", tipo: "Matéria-Prima", solicitante: "Pedro Alves", data: "2025-05-07", prioridade: "Alta", status: "Aguardando ajuste", urgente: false },
+  { id: "MDM-2404", produto: "TINTA EPÓXI PRETA 18L", tipo: "Consumível", solicitante: "Maria Santos", data: "2025-05-10", prioridade: "Normal", status: "Aprovado", urgente: false },
+  { id: "MDM-2405", produto: "ROLAMENTO RÍGIDO 6205", tipo: "Componente", solicitante: "João Lima", data: "2025-05-06", prioridade: "Urgente", status: "Integrado Protheus", urgente: true },
+  { id: "MDM-2406", produto: "CABO PP 4X2.5MM", tipo: "Elétrico", solicitante: "Fernanda Costa", data: "2025-05-08", prioridade: "Normal", status: "Rascunho", urgente: false },
+  { id: "MDM-2407", produto: "VÁLVULA ESFERA INOX 1/2\"", tipo: "Hidráulico", solicitante: "Ricardo Nunes", data: "2025-05-05", prioridade: "Alta", status: "Rejeitado", urgente: false },
+];
+
+const HISTORICO = [
+  { acao: "Solicitação criada", usuario: "Carlos Menezes", data: "08/05 09:14", obs: "" },
+  { acao: "Enviado para fila MDM", usuario: "Sistema", data: "08/05 09:14", obs: "Validação automática OK" },
+  { acao: "Analista assumiu", usuario: "Icaro Batista", data: "08/05 11:30", obs: "" },
+  { acao: "Status: Em análise", usuario: "Icaro Batista", data: "08/05 11:31", obs: "Verificando NCM e duplicidade" },
+];
+
+// ─── COMPONENTS ──────────────────────────────────────────────────────────────
+
+function Tag({ status }) {
+  const cfg = STATUS_CONFIG[status] || { color: "#fff", bg: "#ffffff11" };
+  return (
+    <span style={{
+      background: cfg.bg, color: cfg.color,
+      border: `1px solid ${cfg.color}44`,
+      borderRadius: 4, fontSize: 11, fontWeight: 700,
+      padding: "2px 10px", letterSpacing: 0.8, textTransform: "uppercase",
+      fontFamily: "'Space Mono', monospace",
+    }}>{status}</span>
+  );
+}
+
+function Badge({ label, color = COLORS.accent }) {
+  return (
+    <span style={{
+      background: color + "22", color, border: `1px solid ${color}44`,
+      borderRadius: 3, fontSize: 10, fontWeight: 700,
+      padding: "1px 7px", letterSpacing: 1, textTransform: "uppercase",
+    }}>{label}</span>
+  );
+}
+
+function Card({ children, style = {}, hover = false }) {
+  const [hov, setHov] = useState(false);
+  return (
+    <div
+      onMouseEnter={() => setHov(true)}
+      onMouseLeave={() => setHov(false)}
+      style={{
+        background: COLORS.surface,
+        border: `1px solid ${hov && hover ? COLORS.accent + "55" : COLORS.border}`,
+        borderRadius: 10,
+        transition: "border-color 0.2s, box-shadow 0.2s",
+        boxShadow: hov && hover ? `0 0 24px ${COLORS.accent}18` : "none",
+        ...style,
+      }}
+    >{children}</div>
+  );
+}
+
+function Input({ label, type = "text", placeholder = "", value, onChange, required, hint }) {
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
+      <label style={{ fontSize: 11, fontWeight: 700, color: COLORS.textSub, letterSpacing: 1, textTransform: "uppercase" }}>
+        {label}{required && <span style={{ color: COLORS.accent, marginLeft: 3 }}>*</span>}
+      </label>
+      {type === "textarea" ? (
+        <textarea
+          rows={3}
+          placeholder={placeholder}
+          value={value}
+          onChange={onChange}
+          style={inputStyle}
+        />
+      ) : type === "select" ? (
+        <select value={value} onChange={onChange} style={inputStyle}>
+          {placeholder && <option value="">{placeholder}</option>}
+          {hint && hint.map(o => <option key={o}>{o}</option>)}
+        </select>
+      ) : (
+        <input
+          type={type}
+          placeholder={placeholder}
+          value={value}
+          onChange={onChange}
+          style={inputStyle}
+        />
+      )}
+    </div>
+  );
+}
+
+const inputStyle = {
+  background: "#0a0d14",
+  border: `1px solid ${COLORS.border}`,
+  borderRadius: 6,
+  color: COLORS.text,
+  fontSize: 13,
+  padding: "9px 12px",
+  outline: "none",
+  fontFamily: "'DM Sans', sans-serif",
+  resize: "none",
+  width: "100%",
+  boxSizing: "border-box",
+  transition: "border-color 0.2s",
+};
+
+function Toggle({ label, value, onChange }) {
+  return (
+    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
+      <span style={{ fontSize: 12, color: COLORS.textSub }}>{label}</span>
+      <div
+        onClick={() => onChange(!value)}
+        style={{
+          width: 40, height: 22, borderRadius: 11, cursor: "pointer",
+          background: value ? COLORS.accent : COLORS.border,
+          position: "relative", transition: "background 0.2s", flexShrink: 0,
+        }}
+      >
+        <div style={{
+          position: "absolute", top: 3, left: value ? 20 : 3,
+          width: 16, height: 16, borderRadius: "50%",
+          background: "#fff", transition: "left 0.2s",
+        }} />
+      </div>
+    </div>
+  );
+}
+
+// ─── VIEWS ───────────────────────────────────────────────────────────────────
+
+function Dashboard({ setView }) {
+  const stats = [
+    { label: "Pendentes", value: 12, color: COLORS.accent, icon: "⏳" },
+    { label: "Em análise", value: 5, color: COLORS.gold, icon: "🔍" },
+    { label: "Aprovados Hoje", value: 8, color: COLORS.green, icon: "✓" },
+    { label: "SLA Vencido", value: 2, color: COLORS.red, icon: "⚠" },
+    { label: "Urgentes", value: 3, color: "#f97316", icon: "🔥" },
+    { label: "Total Mês", value: 47, color: "#a78bfa", icon: "📊" },
+  ];
+
+  const [animated, setAnimated] = useState(false);
+  useEffect(() => { setTimeout(() => setAnimated(true), 50); }, []);
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 24 }}>
+      {/* Header */}
+      <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between" }}>
+        <div>
+          <div style={{ fontSize: 11, color: COLORS.textMuted, letterSpacing: 2, textTransform: "uppercase", marginBottom: 4 }}>
+            Bem-vindo ao
+          </div>
+          <h1 style={{ margin: 0, fontSize: 28, fontWeight: 800, fontFamily: "'Exo 2', sans-serif", color: COLORS.text }}>
+            Portal MDM <span style={{ color: COLORS.accent }}>Protheus</span>
+          </h1>
+        </div>
+        <button
+          onClick={() => setView("nova")}
+          style={{
+            background: `linear-gradient(135deg, ${COLORS.accent}, #0088cc)`,
+            border: "none", borderRadius: 8, color: "#000",
+            fontWeight: 800, fontSize: 13, padding: "10px 22px",
+            cursor: "pointer", fontFamily: "'Exo 2', sans-serif", letterSpacing: 0.5,
+          }}
+        >+ Nova Solicitação</button>
+      </div>
+
+      {/* Stat Cards */}
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 16 }}>
+        {stats.map((s, i) => (
+          <div
+            key={s.label}
+            style={{
+              background: COLORS.surface,
+              border: `1px solid ${COLORS.border}`,
+              borderLeft: `3px solid ${s.color}`,
+              borderRadius: 10, padding: "18px 20px",
+              opacity: animated ? 1 : 0,
+              transform: animated ? "translateY(0)" : "translateY(16px)",
+              transition: `opacity 0.4s ${i * 0.07}s, transform 0.4s ${i * 0.07}s`,
+            }}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
+              <div>
+                <div style={{ fontSize: 11, color: COLORS.textMuted, letterSpacing: 1, textTransform: "uppercase", marginBottom: 8 }}>{s.label}</div>
+                <div style={{ fontSize: 34, fontWeight: 900, color: s.color, fontFamily: "'Space Mono', monospace", lineHeight: 1 }}>{s.value}</div>
+              </div>
+              <span style={{ fontSize: 22, opacity: 0.5 }}>{s.icon}</span>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* Workflow Visual */}
+      <Card style={{ padding: "20px 24px" }}>
+        <div style={{ fontSize: 11, color: COLORS.textMuted, letterSpacing: 1.5, textTransform: "uppercase", marginBottom: 16 }}>Fluxo MDM</div>
+        <div style={{ display: "flex", alignItems: "center", gap: 0, overflowX: "auto" }}>
+          {["Solicitação", "Validação", "Fila MDM", "Análise", "Aprovação", "Protheus", "Histórico"].map((step, i, arr) => (
+            <div key={step} style={{ display: "flex", alignItems: "center", flexShrink: 0 }}>
+              <div style={{
+                background: i < 4 ? COLORS.accentDim : COLORS.surfaceAlt,
+                border: `1px solid ${i < 4 ? COLORS.accent : COLORS.border}`,
+                borderRadius: 6, padding: "7px 14px", fontSize: 12,
+                color: i < 4 ? COLORS.accent : COLORS.textMuted,
+                fontWeight: i < 4 ? 700 : 400,
+              }}>{step}</div>
+              {i < arr.length - 1 && (
+                <div style={{ width: 28, height: 1, background: i < 3 ? COLORS.accent : COLORS.border, position: "relative" }}>
+                  <div style={{
+                    position: "absolute", right: -4, top: -3,
+                    borderLeft: `6px solid ${i < 3 ? COLORS.accent : COLORS.border}`,
+                    borderTop: "4px solid transparent", borderBottom: "4px solid transparent",
+                  }} />
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      </Card>
+
+      {/* Recent + Quick Actions */}
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 320px", gap: 16 }}>
+        <Card style={{ padding: 0, overflow: "hidden" }}>
+          <div style={{ padding: "16px 20px", borderBottom: `1px solid ${COLORS.border}`, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <span style={{ fontWeight: 700, color: COLORS.text, fontSize: 14 }}>Últimas Solicitações</span>
+            <button onClick={() => setView("fila")} style={{ background: "none", border: "none", color: COLORS.accent, cursor: "pointer", fontSize: 12 }}>Ver fila →</button>
+          </div>
+          <div>
+            {MOCK_SOLICITACOES.slice(0, 5).map((s, i) => (
+              <div key={s.id} style={{
+                display: "flex", alignItems: "center", gap: 12,
+                padding: "12px 20px", borderBottom: i < 4 ? `1px solid ${COLORS.border}` : "none",
+              }}>
+                {s.urgente && <span style={{ fontSize: 10, color: COLORS.red }}>●</span>}
+                <span style={{ fontFamily: "'Space Mono', monospace", fontSize: 11, color: COLORS.textMuted, minWidth: 90 }}>{s.id}</span>
+                <span style={{ flex: 1, fontSize: 13, color: COLORS.text, fontWeight: 500 }}>{s.produto}</span>
+                <Tag status={s.status} />
+                <span style={{ fontSize: 11, color: COLORS.textMuted, minWidth: 80, textAlign: "right" }}>{s.data}</span>
+              </div>
+            ))}
+          </div>
+        </Card>
+
+        <Card style={{ padding: "20px" }}>
+          <div style={{ fontSize: 11, color: COLORS.textMuted, letterSpacing: 1.5, textTransform: "uppercase", marginBottom: 16 }}>Indicadores MDM</div>
+          {[
+            { label: "Tempo médio cadastro", value: "4.2h", color: COLORS.accent },
+            { label: "Taxa aprovação", value: "87%", color: COLORS.green },
+            { label: "Rejeições mês", value: "6", color: COLORS.red },
+            { label: "Duplicidades evitadas", value: "14", color: COLORS.gold },
+            { label: "SLA cumprido", value: "94%", color: COLORS.green },
+          ].map(m => (
+            <div key={m.label} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
+              <span style={{ fontSize: 12, color: COLORS.textSub }}>{m.label}</span>
+              <span style={{ fontSize: 15, fontWeight: 800, color: m.color, fontFamily: "'Space Mono', monospace" }}>{m.value}</span>
+            </div>
+          ))}
+        </Card>
+      </div>
+    </div>
+  );
+}
+
+// ─── NOVA SOLICITAÇÃO ─────────────────────────────────────────────────────────
+
+function NovaSolicitacao({ setView }) {
+  const [step, setStep] = useState(0);
+  const [form, setForm] = useState({
+    descricao: "", tipo: "", unidade: "", fabricante: "", modelo: "", descDetalhada: "",
+    ncm: "", grupo: "", armazem: "", endArmazem: "", importado: false, chumbo: false,
+    estruturaSim: "", kanban: false, controlScf: false, prototipo: false, compilacao: "",
+    custo: "", codEnviar: "", codFilial: "", observacoes: "",
+  });
+  const [files, setFiles] = useState([]);
+  const [suggestion, setSuggestion] = useState("");
+  const [submitted, setSubmitted] = useState(false);
+  const fileRef = useRef();
+
+  const steps = ["Dados Principais", "Fiscal / Logístico", "Engenharia", "Custos", "Anexos", "Revisão"];
+
+  const set = (key) => (e) => setForm(f => ({ ...f, [key]: e.target ? e.target.value : e }));
+
+  useEffect(() => {
+    if (form.descricao.length > 3) {
+      const s = form.descricao.toUpperCase().trim();
+      if (s && !s.match(/M\d+X\d+/) && s.includes("PARAFUSO")) setSuggestion(s + " M6X30 INOX");
+      else setSuggestion("");
+    } else setSuggestion("");
+  }, [form.descricao]);
+
+  if (submitted) return (
+    <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", minHeight: "60vh", gap: 20 }}>
+      <div style={{ fontSize: 56 }}>✅</div>
+      <h2 style={{ margin: 0, color: COLORS.green, fontFamily: "'Exo 2', sans-serif" }}>Solicitação Enviada!</h2>
+      <div style={{ fontFamily: "'Space Mono', monospace", color: COLORS.accent, fontSize: 18 }}>MDM-2408</div>
+      <p style={{ color: COLORS.textSub, textAlign: "center", maxWidth: 400 }}>Sua solicitação entrou na fila MDM e será analisada em até 24h.</p>
+      <div style={{ display: "flex", gap: 12 }}>
+        <button onClick={() => { setSubmitted(false); setStep(0); setForm(f => ({ ...f })); }} style={btnSecondary}>Nova Solicitação</button>
+        <button onClick={() => setView("fila")} style={btnPrimary}>Ver Fila MDM</button>
+      </div>
+    </div>
+  );
+
+  return (
+    <div style={{ maxWidth: 820, margin: "0 auto" }}>
+      {/* Header */}
+      <div style={{ marginBottom: 28 }}>
+        <div style={{ fontSize: 11, color: COLORS.textMuted, letterSpacing: 2, textTransform: "uppercase", marginBottom: 4 }}>Solicitação de Cadastro</div>
+        <h1 style={{ margin: 0, fontSize: 24, fontWeight: 800, fontFamily: "'Exo 2', sans-serif", color: COLORS.text }}>Novo Produto MDM</h1>
+      </div>
+
+      {/* Step Indicator */}
+      <div style={{ display: "flex", gap: 0, marginBottom: 28, overflowX: "auto" }}>
+        {steps.map((s, i) => (
+          <div key={s} style={{ display: "flex", alignItems: "center", flex: 1, minWidth: 0 }}>
+            <div
+              onClick={() => i < step && setStep(i)}
+              style={{
+                display: "flex", flexDirection: "column", alignItems: "center", gap: 6,
+                cursor: i < step ? "pointer" : "default", flex: 1,
+              }}
+            >
+              <div style={{
+                width: 32, height: 32, borderRadius: "50%",
+                background: i === step ? COLORS.accent : i < step ? COLORS.green : COLORS.border,
+                display: "flex", alignItems: "center", justifyContent: "center",
+                fontSize: 12, fontWeight: 700, color: i < step ? "#000" : i === step ? "#000" : COLORS.textMuted,
+                transition: "all 0.3s",
+              }}>
+                {i < step ? "✓" : i + 1}
+              </div>
+              <div style={{ fontSize: 10, color: i === step ? COLORS.accent : COLORS.textMuted, textAlign: "center", whiteSpace: "nowrap" }}>{s}</div>
+            </div>
+            {i < steps.length - 1 && (
+              <div style={{ height: 1, background: i < step ? COLORS.green : COLORS.border, flex: 1, marginTop: -12, minWidth: 12 }} />
+            )}
+          </div>
+        ))}
+      </div>
+
+      {/* Block */}
+      <Card style={{ padding: "28px 30px", marginBottom: 20 }}>
+        {/* BLOCO 1 */}
+        {step === 0 && (
+          <div>
+            <BlockTitle icon="📦" title="Dados Principais" />
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, marginTop: 20 }}>
+              <div style={{ gridColumn: "1/-1" }}>
+                <Input label="Descrição do Produto" placeholder="Ex: PARAFUSO SEXTAVADO INOX M6X30" value={form.descricao} onChange={set("descricao")} required />
+                {suggestion && (
+                  <div style={{
+                    marginTop: 6, background: COLORS.accentDim, border: `1px solid ${COLORS.accent}44`,
+                    borderRadius: 6, padding: "8px 12px", display: "flex", alignItems: "center", justifyContent: "space-between",
+                  }}>
+                    <span style={{ fontSize: 11, color: COLORS.accent }}>💡 Sugestão MDM: <strong>{suggestion}</strong></span>
+                    <button onClick={() => setForm(f => ({ ...f, descricao: suggestion }))}
+                      style={{ background: COLORS.accent, border: "none", borderRadius: 4, color: "#000", fontSize: 10, fontWeight: 700, padding: "3px 10px", cursor: "pointer" }}>Aplicar</button>
+                  </div>
+                )}
+              </div>
+              <Input label="Tipo" type="select" placeholder="Selecione..." value={form.tipo} onChange={set("tipo")}
+                hint={["Matéria-Prima","Componente","Equipamento","Consumível","Elétrico","Hidráulico","Produto Acabado"]} required />
+              <Input label="Unidade" type="select" placeholder="Selecione..." value={form.unidade} onChange={set("unidade")}
+                hint={["UN","KG","MT","PC","LT","CX","PÇ","PAR","M²"]} required />
+              <Input label="Fabricante" placeholder="Ex: ABB, WEG, FESTO..." value={form.fabricante} onChange={set("fabricante")} />
+              <Input label="Modelo / Referência" placeholder="Ex: W21, CFW500..." value={form.modelo} onChange={set("modelo")} />
+              <div style={{ gridColumn: "1/-1" }}>
+                <Input label="Descrição Detalhada" type="textarea" placeholder="Descreva características técnicas, aplicação, observações..." value={form.descDetalhada} onChange={set("descDetalhada")} />
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* BLOCO 2 */}
+        {step === 1 && (
+          <div>
+            <BlockTitle icon="📋" title="Dados Fiscais / Logísticos" />
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, marginTop: 20 }}>
+              <div>
+                <Input label="NCM" placeholder="00.00.00.00" value={form.ncm} onChange={set("ncm")} required />
+                <div style={{ marginTop: 6, fontSize: 11, color: COLORS.textMuted }}>Nomenclatura Comum do Mercosul</div>
+              </div>
+              <Input label="Grupo" type="select" placeholder="Selecione..." value={form.grupo} onChange={set("grupo")}
+                hint={["Fixadores","Elétrico","Mecânico","Hidráulico","Pneumático","Consumível","Ferramental"]} />
+              <Input label="Armazém" type="select" placeholder="Selecione..." value={form.armazem} onChange={set("armazem")}
+                hint={["01 – Almoxarifado Geral","02 – Produção","03 – Expedição","04 – Quarentena","99 – Virtual"]} />
+              <Input label="Endereço no Armazém" placeholder="Ex: RUA-A-EST-01-NV-02" value={form.endArmazem} onChange={set("endArmazem")} />
+              <div style={{ gridColumn: "1/-1", display: "flex", flexDirection: "column", gap: 14, background: COLORS.surfaceAlt, borderRadius: 8, padding: 16 }}>
+                <Toggle label="Produto Importado?" value={form.importado} onChange={set("importado")} />
+                <div style={{ height: 1, background: COLORS.border }} />
+                <Toggle label="Contém Chumbo (RoHS)?" value={form.chumbo} onChange={set("chumbo")} />
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* BLOCO 3 */}
+        {step === 2 && (
+          <div>
+            <BlockTitle icon="⚙️" title="Engenharia / Produção" />
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, marginTop: 20 }}>
+              <div style={{ gridColumn: "1/-1" }}>
+                <Input label="Estrutura Similar (Código Protheus)" placeholder="Buscar produto similar..." value={form.estruturaSim} onChange={set("estruturaSim")} />
+              </div>
+              <Input label="Compilação / Observação Técnica" placeholder="Ex: Revisão A, ECR-2024..." value={form.compilacao} onChange={set("compilacao")} />
+              <div />
+              <div style={{ gridColumn: "1/-1", display: "flex", flexDirection: "column", gap: 14, background: COLORS.surfaceAlt, borderRadius: 8, padding: 16 }}>
+                <Toggle label="Kanban" value={form.kanban} onChange={set("kanban")} />
+                <div style={{ height: 1, background: COLORS.border }} />
+                <Toggle label="Control SCF" value={form.controlScf} onChange={set("controlScf")} />
+                <div style={{ height: 1, background: COLORS.border }} />
+                <Toggle label="Protótipo" value={form.prototipo} onChange={set("prototipo")} />
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* BLOCO 4 */}
+        {step === 3 && (
+          <div>
+            <BlockTitle icon="💰" title="Custos e Controle" />
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, marginTop: 20 }}>
+              <Input label="Custo Estimado (R$)" type="number" placeholder="0,00" value={form.custo} onChange={set("custo")} />
+              <Input label="Código para Enviar" placeholder="Cód. referência externa..." value={form.codEnviar} onChange={set("codEnviar")} />
+              <Input label="Cód. Filial" type="select" placeholder="Selecione..." value={form.codFilial} onChange={set("codFilial")}
+                hint={["01 – Matriz","02 – Filial SP","03 – Filial RJ","04 – Filial ES"]} />
+              <div>
+                <label style={{ fontSize: 11, fontWeight: 700, color: COLORS.textSub, letterSpacing: 1, textTransform: "uppercase" }}>Cód Seq Protheus</label>
+                <div style={{ ...inputStyle, color: COLORS.textMuted, marginTop: 5, cursor: "not-allowed", fontFamily: "'Space Mono', monospace" }}>
+                  ← Gerado automaticamente
+                </div>
+              </div>
+              <div style={{ gridColumn: "1/-1" }}>
+                <Input label="Observações / Justificativa" type="textarea" placeholder="Descreva a necessidade do cadastro e onde será utilizado..." value={form.observacoes} onChange={set("observacoes")} />
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* BLOCO 5 */}
+        {step === 4 && (
+          <div>
+            <BlockTitle icon="📎" title="Anexos" />
+            <div style={{ marginTop: 20 }}>
+              <div
+                onClick={() => fileRef.current?.click()}
+                style={{
+                  border: `2px dashed ${COLORS.border}`, borderRadius: 10,
+                  padding: "40px 20px", textAlign: "center", cursor: "pointer",
+                  transition: "border-color 0.2s",
+                }}
+                onMouseEnter={e => e.currentTarget.style.borderColor = COLORS.accent}
+                onMouseLeave={e => e.currentTarget.style.borderColor = COLORS.border}
+              >
+                <div style={{ fontSize: 32, marginBottom: 8 }}>📁</div>
+                <div style={{ color: COLORS.textSub, fontSize: 13 }}>Arraste arquivos ou <span style={{ color: COLORS.accent, fontWeight: 700 }}>clique para selecionar</span></div>
+                <div style={{ color: COLORS.textMuted, fontSize: 11, marginTop: 6 }}>PDF, DWG, PNG, JPG, XLSX — máx 10MB por arquivo</div>
+                <input ref={fileRef} type="file" multiple style={{ display: "none" }}
+                  onChange={e => setFiles(f => [...f, ...Array.from(e.target.files)])} />
+              </div>
+              {files.length > 0 && (
+                <div style={{ marginTop: 16, display: "flex", flexDirection: "column", gap: 8 }}>
+                  {files.map((f, i) => (
+                    <div key={i} style={{
+                      display: "flex", alignItems: "center", justifyContent: "space-between",
+                      background: COLORS.surfaceAlt, borderRadius: 6, padding: "10px 14px",
+                      border: `1px solid ${COLORS.border}`,
+                    }}>
+                      <span style={{ fontSize: 13, color: COLORS.text }}>📄 {f.name}</span>
+                      <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                        <span style={{ fontSize: 11, color: COLORS.textMuted }}>{(f.size / 1024).toFixed(1)} KB</span>
+                        <button onClick={() => setFiles(ff => ff.filter((_, j) => j !== i))}
+                          style={{ background: "none", border: "none", color: COLORS.red, cursor: "pointer", fontSize: 16 }}>×</button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <div style={{ marginTop: 16, display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 10 }}>
+                {["Ficha Técnica", "Desenho Técnico", "Certificado"].map(t => (
+                  <div key={t} style={{ background: COLORS.surfaceAlt, border: `1px dashed ${COLORS.border}`, borderRadius: 6, padding: "10px", textAlign: "center", fontSize: 11, color: COLORS.textMuted }}>
+                    {t}
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* BLOCO 6 — Revisão */}
+        {step === 5 && (
+          <div>
+            <BlockTitle icon="✅" title="Revisão Final" />
+            <div style={{ marginTop: 20, display: "flex", flexDirection: "column", gap: 12 }}>
+              <ReviewRow label="Produto" value={form.descricao || "—"} accent />
+              <ReviewRow label="Tipo" value={form.tipo || "—"} />
+              <ReviewRow label="Unidade" value={form.unidade || "—"} />
+              <ReviewRow label="NCM" value={form.ncm || "—"} />
+              <ReviewRow label="Grupo" value={form.grupo || "—"} />
+              <ReviewRow label="Armazém" value={form.armazem || "—"} />
+              <ReviewRow label="Custo" value={form.custo ? `R$ ${form.custo}` : "—"} />
+              <ReviewRow label="Filial" value={form.codFilial || "—"} />
+              <ReviewRow label="Importado" value={form.importado ? "Sim" : "Não"} />
+              <ReviewRow label="Kanban" value={form.kanban ? "Sim" : "Não"} />
+              <ReviewRow label="Anexos" value={files.length > 0 ? `${files.length} arquivo(s)` : "Nenhum"} />
+              <div style={{ marginTop: 8, padding: "14px 16px", background: COLORS.accentDim, borderRadius: 8, border: `1px solid ${COLORS.accent}33` }}>
+                <div style={{ fontSize: 12, color: COLORS.textSub, marginBottom: 4 }}>ID da Solicitação (gerado)</div>
+                <div style={{ fontFamily: "'Space Mono', monospace", fontSize: 16, color: COLORS.accent, fontWeight: 700 }}>MDM-2408</div>
+              </div>
+            </div>
+          </div>
+        )}
+      </Card>
+
+      {/* Navigation */}
+      <div style={{ display: "flex", justifyContent: "space-between" }}>
+        <button onClick={() => step === 0 ? setView("dashboard") : setStep(s => s - 1)} style={btnSecondary}>
+          {step === 0 ? "Cancelar" : "← Voltar"}
+        </button>
+        <button
+          onClick={() => step === steps.length - 1 ? setSubmitted(true) : setStep(s => s + 1)}
+          style={btnPrimary}
+        >
+          {step === steps.length - 1 ? "✓ Enviar Solicitação" : "Próximo →"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function ReviewRow({ label, value, accent }) {
+  return (
+    <div style={{ display: "flex", justifyContent: "space-between", padding: "10px 14px", background: COLORS.surfaceAlt, borderRadius: 6 }}>
+      <span style={{ fontSize: 12, color: COLORS.textMuted }}>{label}</span>
+      <span style={{ fontSize: 13, color: accent ? COLORS.accent : COLORS.text, fontWeight: accent ? 700 : 400 }}>{value}</span>
+    </div>
+  );
+}
+
+function BlockTitle({ icon, title }) {
+  return (
+    <div style={{ display: "flex", alignItems: "center", gap: 10, paddingBottom: 16, borderBottom: `1px solid ${COLORS.border}` }}>
+      <span style={{ fontSize: 20 }}>{icon}</span>
+      <span style={{ fontFamily: "'Exo 2', sans-serif", fontWeight: 700, fontSize: 16, color: COLORS.text }}>{title}</span>
+    </div>
+  );
+}
+
+// ─── FILA MDM ─────────────────────────────────────────────────────────────────
+
+function FilaMDM() {
+  const [search, setSearch] = useState("");
+  const [filterStatus, setFilterStatus] = useState("Todos");
+  const [selected, setSelected] = useState(null);
+  const [sort, setSort] = useState("data");
+
+  const statuses = ["Todos", ...Object.keys(STATUS_CONFIG)];
+  const filtered = MOCK_SOLICITACOES.filter(s =>
+    (filterStatus === "Todos" || s.status === filterStatus) &&
+    (s.produto.toLowerCase().includes(search.toLowerCase()) || s.id.includes(search))
+  );
+
+  if (selected) return <DetalheView sol={selected} onBack={() => setSelected(null)} />;
+
+  return (
+    <div>
+      <div style={{ marginBottom: 24 }}>
+        <div style={{ fontSize: 11, color: COLORS.textMuted, letterSpacing: 2, textTransform: "uppercase", marginBottom: 4 }}>Painel MDM</div>
+        <h1 style={{ margin: 0, fontSize: 24, fontWeight: 800, fontFamily: "'Exo 2', sans-serif", color: COLORS.text }}>Fila de Atendimento</h1>
+      </div>
+
+      {/* Filters */}
+      <div style={{ display: "flex", gap: 12, marginBottom: 20, flexWrap: "wrap" }}>
+        <input
+          placeholder="Buscar produto ou ID..."
+          value={search}
+          onChange={e => setSearch(e.target.value)}
+          style={{ ...inputStyle, maxWidth: 280, flex: 1 }}
+        />
+        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+          {statuses.map(s => (
+            <button
+              key={s}
+              onClick={() => setFilterStatus(s)}
+              style={{
+                background: filterStatus === s ? COLORS.accent : COLORS.surface,
+                border: `1px solid ${filterStatus === s ? COLORS.accent : COLORS.border}`,
+                color: filterStatus === s ? "#000" : COLORS.textSub,
+                borderRadius: 5, fontSize: 11, fontWeight: 600,
+                padding: "6px 12px", cursor: "pointer", transition: "all 0.15s",
+              }}
+            >{s}</button>
+          ))}
+        </div>
+      </div>
+
+      {/* Table */}
+      <Card style={{ overflow: "hidden" }}>
+        <div style={{ overflowX: "auto" }}>
+          <table style={{ width: "100%", borderCollapse: "collapse" }}>
+            <thead>
+              <tr style={{ background: COLORS.surfaceAlt }}>
+                {["ID", "Produto", "Tipo", "Solicitante", "Data", "Prioridade", "Status", ""].map(h => (
+                  <th key={h} style={{ padding: "12px 16px", textAlign: "left", fontSize: 10, color: COLORS.textMuted, letterSpacing: 1.5, textTransform: "uppercase", fontWeight: 700, whiteSpace: "nowrap" }}>{h}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {filtered.map((s, i) => (
+                <tr key={s.id}
+                  style={{ borderTop: `1px solid ${COLORS.border}`, cursor: "pointer", transition: "background 0.1s" }}
+                  onMouseEnter={e => e.currentTarget.style.background = COLORS.surfaceAlt}
+                  onMouseLeave={e => e.currentTarget.style.background = "transparent"}
+                  onClick={() => setSelected(s)}
+                >
+                  <td style={{ padding: "14px 16px" }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                      {s.urgente && <span style={{ color: COLORS.red, fontSize: 8 }}>●</span>}
+                      <span style={{ fontFamily: "'Space Mono', monospace", fontSize: 11, color: COLORS.accent }}>{s.id}</span>
+                    </div>
+                  </td>
+                  <td style={{ padding: "14px 16px", maxWidth: 220 }}>
+                    <span style={{ fontSize: 13, color: COLORS.text, fontWeight: 500 }}>{s.produto}</span>
+                  </td>
+                  <td style={{ padding: "14px 16px" }}>
+                    <span style={{ fontSize: 12, color: COLORS.textSub }}>{s.tipo}</span>
+                  </td>
+                  <td style={{ padding: "14px 16px" }}>
+                    <span style={{ fontSize: 12, color: COLORS.textSub }}>{s.solicitante}</span>
+                  </td>
+                  <td style={{ padding: "14px 16px" }}>
+                    <span style={{ fontFamily: "'Space Mono', monospace", fontSize: 11, color: COLORS.textMuted }}>{s.data}</span>
+                  </td>
+                  <td style={{ padding: "14px 16px" }}>
+                    <Badge label={s.prioridade} color={s.prioridade === "Urgente" ? COLORS.red : s.prioridade === "Alta" ? COLORS.gold : COLORS.textMuted} />
+                  </td>
+                  <td style={{ padding: "14px 16px" }}><Tag status={s.status} /></td>
+                  <td style={{ padding: "14px 16px" }}>
+                    <button style={{ background: "none", border: `1px solid ${COLORS.border}`, color: COLORS.textSub, borderRadius: 5, padding: "5px 12px", cursor: "pointer", fontSize: 11 }}>
+                      Abrir →
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <div style={{ padding: "12px 16px", borderTop: `1px solid ${COLORS.border}`, fontSize: 11, color: COLORS.textMuted }}>
+          {filtered.length} solicitações · Ordenadas por data (mais antiga primeiro)
+        </div>
+      </Card>
+    </div>
+  );
+}
+
+// ─── DETALHE DA SOLICITAÇÃO ───────────────────────────────────────────────────
+
+function DetalheView({ sol, onBack }) {
+  const [status, setStatus] = useState(sol.status);
+  const [obs, setObs] = useState("");
+  const [historico, setHistorico] = useState(HISTORICO);
+
+  const acoes = ["Aprovar", "Rejeitar", "Solicitar Ajuste", "Integrar Protheus"];
+
+  const handleAcao = (acao) => {
+    const map = { "Aprovar": "Aprovado", "Rejeitar": "Rejeitado", "Solicitar Ajuste": "Aguardando ajuste", "Integrar Protheus": "Integrado Protheus" };
+    setStatus(map[acao]);
+    setHistorico(h => [...h, { acao, usuario: "Icaro Batista", data: "Agora", obs }]);
+    setObs("");
+  };
+
+  return (
+    <div>
+      <button onClick={onBack} style={{ background: "none", border: "none", color: COLORS.accent, cursor: "pointer", fontSize: 13, marginBottom: 20 }}>← Voltar à Fila</button>
+
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 340px", gap: 20 }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+          {/* Header Card */}
+          <Card style={{ padding: "20px 24px" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
+              <div>
+                <div style={{ fontFamily: "'Space Mono', monospace", fontSize: 12, color: COLORS.accent, marginBottom: 6 }}>{sol.id}</div>
+                <h2 style={{ margin: "0 0 8px", fontFamily: "'Exo 2', sans-serif", fontSize: 18, color: COLORS.text }}>{sol.produto}</h2>
+                <div style={{ display: "flex", gap: 8 }}>
+                  <Tag status={status} />
+                  <Badge label={sol.prioridade} color={COLORS.gold} />
+                  {sol.urgente && <Badge label="URGENTE" color={COLORS.red} />}
+                </div>
+              </div>
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 12, marginTop: 20 }}>
+              <InfoCell label="Solicitante" value={sol.solicitante} />
+              <InfoCell label="Data" value={sol.data} mono />
+              <InfoCell label="Tipo" value={sol.tipo} />
+            </div>
+          </Card>
+
+          {/* Dados */}
+          <Card style={{ padding: "20px 24px" }}>
+            <BlockTitle icon="📦" title="Dados da Solicitação" />
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, marginTop: 16 }}>
+              {[
+                { label: "Tipo", value: sol.tipo },
+                { label: "Solicitante", value: sol.solicitante },
+                { label: "Data", value: sol.data },
+                { label: "NCM", value: "8501.10.19" },
+                { label: "Grupo", value: "Elétrico" },
+                { label: "Armazém", value: "01 – Almoxarifado Geral" },
+              ].map(f => (
+                <div key={f.label} style={{ padding: "10px 12px", background: COLORS.surfaceAlt, borderRadius: 6 }}>
+                  <div style={{ fontSize: 10, color: COLORS.textMuted, letterSpacing: 1, textTransform: "uppercase", marginBottom: 3 }}>{f.label}</div>
+                  <div style={{ fontSize: 13, color: COLORS.text }}>{f.value}</div>
+                </div>
+              ))}
+            </div>
+          </Card>
+
+          {/* Histórico */}
+          <Card style={{ padding: "20px 24px" }}>
+            <BlockTitle icon="🕐" title="Histórico de Auditoria" />
+            <div style={{ marginTop: 16, position: "relative" }}>
+              <div style={{ position: "absolute", left: 7, top: 0, bottom: 0, width: 1, background: COLORS.border }} />
+              {historico.map((h, i) => (
+                <div key={i} style={{ display: "flex", gap: 16, marginBottom: 16, paddingLeft: 24, position: "relative" }}>
+                  <div style={{ position: "absolute", left: 2, top: 4, width: 10, height: 10, borderRadius: "50%", background: COLORS.accent, border: `2px solid ${COLORS.bg}` }} />
+                  <div style={{ flex: 1 }}>
+                    <div style={{ display: "flex", justifyContent: "space-between" }}>
+                      <span style={{ fontSize: 13, color: COLORS.text, fontWeight: 600 }}>{h.acao}</span>
+                      <span style={{ fontFamily: "'Space Mono', monospace", fontSize: 10, color: COLORS.textMuted }}>{h.data}</span>
+                    </div>
+                    <div style={{ fontSize: 11, color: COLORS.textSub }}>por {h.usuario}</div>
+                    {h.obs && <div style={{ fontSize: 11, color: COLORS.textMuted, marginTop: 3, fontStyle: "italic" }}>{h.obs}</div>}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </Card>
+        </div>
+
+        {/* Sidebar Ações */}
+        <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+          <Card style={{ padding: "20px" }}>
+            <div style={{ fontSize: 11, color: COLORS.textMuted, letterSpacing: 1.5, textTransform: "uppercase", marginBottom: 14 }}>Ações MDM</div>
+            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              {acoes.map(a => (
+                <button
+                  key={a}
+                  onClick={() => handleAcao(a)}
+                  style={{
+                    background: a === "Aprovar" ? "#00e5a022" : a === "Rejeitar" ? "#ff4d6a22" : a === "Integrar Protheus" ? "#a78bfa22" : COLORS.surfaceAlt,
+                    border: `1px solid ${a === "Aprovar" ? COLORS.green : a === "Rejeitar" ? COLORS.red : a === "Integrar Protheus" ? "#a78bfa" : COLORS.border}`,
+                    color: a === "Aprovar" ? COLORS.green : a === "Rejeitar" ? COLORS.red : a === "Integrar Protheus" ? "#a78bfa" : COLORS.text,
+                    borderRadius: 6, padding: "11px 16px", cursor: "pointer",
+                    fontSize: 13, fontWeight: 600, textAlign: "left",
+                    transition: "all 0.15s",
+                  }}
+                >{a}</button>
+              ))}
+            </div>
+            <div style={{ marginTop: 14 }}>
+              <div style={{ fontSize: 11, color: COLORS.textMuted, marginBottom: 6 }}>Observação</div>
+              <textarea
+                rows={3}
+                placeholder="Adicionar observação..."
+                value={obs}
+                onChange={e => setObs(e.target.value)}
+                style={{ ...inputStyle, width: "100%", boxSizing: "border-box" }}
+              />
+            </div>
+          </Card>
+
+          {/* SLA */}
+          <Card style={{ padding: "20px" }}>
+            <div style={{ fontSize: 11, color: COLORS.textMuted, letterSpacing: 1.5, textTransform: "uppercase", marginBottom: 12 }}>SLA</div>
+            <div style={{ fontSize: 11, color: COLORS.textSub, marginBottom: 8 }}>Prazo de atendimento: 24h</div>
+            <div style={{ height: 6, background: COLORS.border, borderRadius: 3, overflow: "hidden" }}>
+              <div style={{ height: "100%", width: "68%", background: `linear-gradient(90deg, ${COLORS.green}, ${COLORS.gold})`, borderRadius: 3 }} />
+            </div>
+            <div style={{ display: "flex", justifyContent: "space-between", marginTop: 6 }}>
+              <span style={{ fontSize: 10, color: COLORS.green }}>16h restantes</span>
+              <span style={{ fontSize: 10, color: COLORS.textMuted }}>68% do prazo</span>
+            </div>
+          </Card>
+
+          {/* Permissão */}
+          <Card style={{ padding: "16px 20px" }}>
+            <div style={{ fontSize: 11, color: COLORS.textMuted, letterSpacing: 1.5, textTransform: "uppercase", marginBottom: 10 }}>Analista Responsável</div>
+            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+              <div style={{ width: 36, height: 36, borderRadius: "50%", background: `linear-gradient(135deg, ${COLORS.accent}, #0055aa)`, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 14, fontWeight: 700, color: "#000" }}>I</div>
+              <div>
+                <div style={{ fontSize: 13, color: COLORS.text, fontWeight: 600 }}>Icaro Batista</div>
+                <div style={{ fontSize: 11, color: COLORS.textMuted }}>Analista MDM · Coord. Aprovação</div>
+              </div>
+            </div>
+          </Card>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function InfoCell({ label, value, mono }) {
+  return (
+    <div>
+      <div style={{ fontSize: 10, color: COLORS.textMuted, letterSpacing: 1, textTransform: "uppercase", marginBottom: 3 }}>{label}</div>
+      <div style={{ fontSize: 13, color: COLORS.text, fontFamily: mono ? "'Space Mono', monospace" : "inherit" }}>{value}</div>
+    </div>
+  );
+}
+
+// ─── RELATÓRIOS ───────────────────────────────────────────────────────────────
+
+function Relatorios() {
+  const months = ["Jan", "Fev", "Mar", "Abr", "Mai"];
+  const data = [24, 31, 19, 42, 47];
+  const maxVal = Math.max(...data);
+
+  return (
+    <div>
+      <div style={{ marginBottom: 24 }}>
+        <div style={{ fontSize: 11, color: COLORS.textMuted, letterSpacing: 2, textTransform: "uppercase", marginBottom: 4 }}>MDM Analytics</div>
+        <h1 style={{ margin: 0, fontSize: 24, fontWeight: 800, fontFamily: "'Exo 2', sans-serif", color: COLORS.text }}>Relatórios e Indicadores</h1>
+      </div>
+
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 20 }}>
+        {/* Volume mensal */}
+        <Card style={{ padding: "24px" }}>
+          <div style={{ fontSize: 11, color: COLORS.textMuted, letterSpacing: 1.5, textTransform: "uppercase", marginBottom: 20 }}>Volume de Cadastros / Mês</div>
+          <div style={{ display: "flex", alignItems: "flex-end", gap: 10, height: 120 }}>
+            {data.map((v, i) => (
+              <div key={i} style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", gap: 6 }}>
+                <span style={{ fontSize: 10, color: COLORS.textMuted }}>{v}</span>
+                <div style={{
+                  width: "100%", borderRadius: "4px 4px 0 0",
+                  height: `${(v / maxVal) * 90}px`,
+                  background: `linear-gradient(180deg, ${COLORS.accent}, ${COLORS.accent}66)`,
+                }} />
+                <span style={{ fontSize: 10, color: COLORS.textSub }}>{months[i]}</span>
+              </div>
+            ))}
+          </div>
+        </Card>
+
+        {/* Por Status */}
+        <Card style={{ padding: "24px" }}>
+          <div style={{ fontSize: 11, color: COLORS.textMuted, letterSpacing: 1.5, textTransform: "uppercase", marginBottom: 20 }}>Distribuição por Status</div>
+          {[
+            { s: "Integrado Protheus", v: 38, c: "#a78bfa" },
+            { s: "Aprovado", v: 9, c: COLORS.green },
+            { s: "Em análise", v: 5, c: COLORS.gold },
+            { s: "Rejeitado", v: 6, c: COLORS.red },
+            { s: "Aguardando ajuste", v: 3, c: COLORS.yellow },
+          ].map(({ s, v, c }) => (
+            <div key={s} style={{ marginBottom: 12 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 5 }}>
+                <span style={{ fontSize: 12, color: COLORS.textSub }}>{s}</span>
+                <span style={{ fontSize: 12, color: c, fontWeight: 700, fontFamily: "'Space Mono', monospace" }}>{v}</span>
+              </div>
+              <div style={{ height: 4, background: COLORS.border, borderRadius: 2 }}>
+                <div style={{ height: "100%", width: `${(v / 47) * 100}%`, background: c, borderRadius: 2 }} />
+              </div>
+            </div>
+          ))}
+        </Card>
+
+        {/* Por Solicitante */}
+        <Card style={{ padding: "24px" }}>
+          <div style={{ fontSize: 11, color: COLORS.textMuted, letterSpacing: 1.5, textTransform: "uppercase", marginBottom: 16 }}>Top Solicitantes</div>
+          {[
+            { n: "Carlos Menezes", v: 12 }, { n: "Ana Rodrigues", v: 9 },
+            { n: "Pedro Alves", v: 7 }, { n: "Maria Santos", v: 6 }, { n: "João Lima", v: 5 },
+          ].map(({ n, v }, i) => (
+            <div key={n} style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 12 }}>
+              <div style={{ width: 22, height: 22, borderRadius: "50%", background: COLORS.accentDim, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 10, color: COLORS.accent, fontWeight: 700 }}>{i + 1}</div>
+              <div style={{ flex: 1 }}>
+                <div style={{ fontSize: 12, color: COLORS.text, marginBottom: 3 }}>{n}</div>
+                <div style={{ height: 3, background: COLORS.border, borderRadius: 2 }}>
+                  <div style={{ height: "100%", width: `${(v / 12) * 100}%`, background: COLORS.accent, borderRadius: 2 }} />
+                </div>
+              </div>
+              <span style={{ fontSize: 12, color: COLORS.textMuted, fontFamily: "'Space Mono', monospace" }}>{v}</span>
+            </div>
+          ))}
+        </Card>
+
+        {/* KPIs */}
+        <Card style={{ padding: "24px" }}>
+          <div style={{ fontSize: 11, color: COLORS.textMuted, letterSpacing: 1.5, textTransform: "uppercase", marginBottom: 16 }}>KPIs MDM</div>
+          {[
+            { label: "Tempo médio de cadastro", value: "4.2h", sub: "Meta: 8h", color: COLORS.green, ok: true },
+            { label: "Taxa de aprovação", value: "87%", sub: "Meta: 80%", color: COLORS.green, ok: true },
+            { label: "SLA cumprido", value: "94%", sub: "Meta: 90%", color: COLORS.green, ok: true },
+            { label: "Duplicidades evitadas", value: "14", sub: "Este mês", color: COLORS.gold, ok: null },
+            { label: "Taxa de rejeição", value: "13%", sub: "Limite: 15%", color: COLORS.yellow, ok: null },
+            { label: "Produtos integrados", value: "38", sub: "Mês atual", color: COLORS.accent, ok: null },
+          ].map(({ label, value, sub, color, ok }) => (
+            <div key={label} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "10px 0", borderBottom: `1px solid ${COLORS.border}` }}>
+              <div>
+                <div style={{ fontSize: 12, color: COLORS.textSub }}>{label}</div>
+                <div style={{ fontSize: 10, color: COLORS.textMuted, marginTop: 2 }}>{sub}</div>
+              </div>
+              <div style={{ textAlign: "right" }}>
+                <div style={{ fontSize: 18, fontWeight: 800, color, fontFamily: "'Space Mono', monospace" }}>{value}</div>
+                {ok !== null && <div style={{ fontSize: 10, color: ok ? COLORS.green : COLORS.yellow }}>{ok ? "✓ Meta atingida" : "⚠ Atenção"}</div>}
+              </div>
+            </div>
+          ))}
+        </Card>
+      </div>
+    </div>
+  );
+}
+
+// ─── SIDEBAR ─────────────────────────────────────────────────────────────────
+
+const NAV = [
+  { id: "dashboard", icon: "◈", label: "Dashboard" },
+  { id: "nova", icon: "＋", label: "Nova Solicitação" },
+  { id: "fila", icon: "☰", label: "Fila MDM" },
+  { id: "relatorios", icon: "▦", label: "Relatórios" },
+];
+
+const btnPrimary = {
+  background: `linear-gradient(135deg, ${COLORS.accent}, #0088cc)`,
+  border: "none", borderRadius: 7, color: "#000",
+  fontWeight: 800, fontSize: 13, padding: "11px 24px",
+  cursor: "pointer", fontFamily: "'Exo 2', sans-serif",
+};
+const btnSecondary = {
+  background: COLORS.surface, border: `1px solid ${COLORS.border}`,
+  borderRadius: 7, color: COLORS.textSub, fontWeight: 600,
+  fontSize: 13, padding: "10px 22px", cursor: "pointer",
+  fontFamily: "'DM Sans', sans-serif",
+};
+
+// ─── APP ──────────────────────────────────────────────────────────────────────
+
+export default function App() {
+  const [view, setView] = useState("dashboard");
+
+  return (
+    <>
+      <style>{`
+        @import url('https://fonts.googleapis.com/css2?family=Exo+2:wght@400;600;700;800;900&family=Space+Mono:wght@400;700&family=DM+Sans:wght@400;500;600;700&display=swap');
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        ::-webkit-scrollbar { width: 5px; height: 5px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: #1e2d45; border-radius: 3px; }
+        input, select, textarea { color-scheme: dark; }
+        input:focus, select:focus, textarea:focus { border-color: ${COLORS.accent} !important; outline: none; }
+        button:hover { opacity: 0.9; }
+      `}</style>
+
+      <div style={{ display: "flex", height: "100vh", background: COLORS.bg, fontFamily: "'DM Sans', sans-serif", color: COLORS.text, overflow: "hidden" }}>
+        {/* Sidebar */}
+        <div style={{ width: 220, background: COLORS.surface, borderRight: `1px solid ${COLORS.border}`, display: "flex", flexDirection: "column", flexShrink: 0 }}>
+          {/* Logo */}
+          <div style={{ padding: "24px 20px", borderBottom: `1px solid ${COLORS.border}` }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+              <div style={{ width: 32, height: 32, background: `linear-gradient(135deg, ${COLORS.accent}, #0055cc)`, borderRadius: 7, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 16, fontWeight: 900, color: "#000" }}>M</div>
+              <div>
+                <div style={{ fontFamily: "'Exo 2', sans-serif", fontWeight: 800, fontSize: 14, color: COLORS.text, lineHeight: 1 }}>Portal MDM</div>
+                <div style={{ fontSize: 9, color: COLORS.textMuted, letterSpacing: 1.5, textTransform: "uppercase", marginTop: 2 }}>Protheus</div>
+              </div>
+            </div>
+          </div>
+
+          {/* Nav */}
+          <nav style={{ flex: 1, padding: "12px 10px" }}>
+            {NAV.map(n => (
+              <button
+                key={n.id}
+                onClick={() => setView(n.id)}
+                style={{
+                  display: "flex", alignItems: "center", gap: 10, width: "100%",
+                  padding: "10px 12px", borderRadius: 7, border: "none",
+                  background: view === n.id ? COLORS.accentDim : "transparent",
+                  color: view === n.id ? COLORS.accent : COLORS.textSub,
+                  fontWeight: view === n.id ? 700 : 400,
+                  cursor: "pointer", textAlign: "left",
+                  transition: "all 0.15s", marginBottom: 2,
+                  fontFamily: "'DM Sans', sans-serif", fontSize: 13,
+                  borderLeft: `2px solid ${view === n.id ? COLORS.accent : "transparent"}`,
+                }}
+              >
+                <span style={{ fontSize: 14, width: 18, textAlign: "center" }}>{n.icon}</span>
+                {n.label}
+              </button>
+            ))}
+          </nav>
+
+          {/* User */}
+          <div style={{ padding: "16px 20px", borderTop: `1px solid ${COLORS.border}` }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+              <div style={{ width: 32, height: 32, borderRadius: "50%", background: `linear-gradient(135deg, ${COLORS.accent}, #0055aa)`, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 13, fontWeight: 700, color: "#000" }}>IB</div>
+              <div>
+                <div style={{ fontSize: 12, color: COLORS.text, fontWeight: 600 }}>Icaro Batista</div>
+                <div style={{ fontSize: 10, color: COLORS.textMuted }}>Analista MDM</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Main */}
+        <main style={{ flex: 1, overflowY: "auto", padding: "32px 36px" }}>
+          {view === "dashboard" && <Dashboard setView={setView} />}
+          {view === "nova" && <NovaSolicitacao setView={setView} />}
+          {view === "fila" && <FilaMDM />}
+          {view === "relatorios" && <Relatorios />}
+        </main>
+      </div>
+    </>
+  );
+}
